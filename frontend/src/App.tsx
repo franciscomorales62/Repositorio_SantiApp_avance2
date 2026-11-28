@@ -1,57 +1,147 @@
-import { useEffect, useState } from 'react'
+import RecuperacionClave from './components/RecuperacionClave'
+import Dashboard from './components/Dashboard'
+import { useState, type FormEvent } from 'react'
+import './App.css'
 
-type EstadoAPI = {
-  aplicacion: string
-  estado: string
-  backend: string
+type Sesion = {
+  usuario: string
+  access: string
 }
 
 function App() {
-  const [datos, setDatos] = useState<EstadoAPI | null>(null)
+  const [usuario, setUsuario] = useState('')
+  const [password, setPassword] = useState('')
+  const [sesion, setSesion] = useState<Sesion | null>(null)
   const [error, setError] = useState('')
+  const [cargando, setCargando] = useState(false)
+  const [rutEmpresa, setRutEmpresa] = useState('')
+  const [usarUsuario, setUsarUsuario] = useState(false)
+  const usaCorreo = usuario.trim().includes('@') && !usarUsuario
 
-  useEffect(() => {
-    fetch('/api/health/')
-      .then((respuesta) => {
-        if (!respuesta.ok) {
-          throw new Error(`HTTP ${respuesta.status}`)
-        }
-        return respuesta.json()
+  async function iniciarSesion(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError('')
+    setCargando(true)
+
+    try {
+      const respuesta = await fetch('/api/auth/login/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ...(usaCorreo
+            ? { email: usuario.trim(), rut_empresa: rutEmpresa.trim() }
+            : { username: usuario.trim() }),
+          password,
+        }),
       })
-      .then(setDatos)
-      .catch(() => setError('No se pudo conectar con Django'))
-  }, [])
+
+      if (!respuesta.ok) {
+        throw new Error('Usuario o contraseña incorrectos')
+      }
+
+      const datos = await respuesta.json()
+
+      if (!datos.access) {
+        throw new Error('No se recibió el token de acceso')
+      }
+
+      setSesion({
+        usuario,
+        access: datos.access,
+      })
+
+      setPassword('')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No fue posible iniciar sesión'
+      )
+    } finally {
+      setCargando(false)
+    }
+  }
+
+  function cerrarSesion() {
+    setSesion(null)
+    setUsuario('')
+    setPassword('')
+  }
+
+  if (sesion) {
+    return (
+      <Dashboard
+        usuario={sesion.usuario}
+        token={sesion.access}
+        cerrarSesion={cerrarSesion}
+      />
+    )
+  }
 
   return (
-    <main style={{
-      maxWidth: '700px',
-      margin: '80px auto',
-      padding: '30px',
-      fontFamily: 'Arial, sans-serif'
-    }}>
-      <h1>SantiApp</h1>
-      <h2>Prototipo académico</h2>
+    <main className="login-container">
+      <section className="login-card">
+        <div className="logo">S</div>
 
-      <p>Bienvenido al sistema SantiApp.</p>
+        <h1 className="acceso-rf01-titulo">SantiApp</h1>
+        <p className="subtitulo">
+          Plataforma de gestión tecnológica
+        </p>
 
-      <hr />
+        <RecuperacionClave>
+      <form onSubmit={iniciarSesion}>
+          <label htmlFor="usuario">Correo electrónico o usuario</label>
+          <input
+            id="usuario"
+            type="text" inputMode="email"
+            value={usuario}
+            onChange={(e) => setUsuario(e.target.value)}
+            placeholder="Ingrese su usuario"
+            autoComplete="username"
+            required
+          />
+        {usuario.trim().includes('@') && (
+          <label>
+            <input type="checkbox" checked={usarUsuario}
+              onChange={(evento) => setUsarUsuario(evento.target.checked)} />
+            Usar este dato como nombre de usuario
+          </label>
+        )}
+        {usaCorreo && (
+          <label>
+            RUT de la empresa (solo cuentas de cliente)
+            <input type="text" value={rutEmpresa} maxLength={20}
+              onChange={(evento) => setRutEmpresa(evento.target.value)} />
+          </label>
+        )}
 
-      <h3>Estado de conexión</h3>
+          <label htmlFor="password">Contraseña</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Ingrese su contraseña"
+            autoComplete="current-password"
+            required
+          />
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+          {error && (
+            <p className="error" role="alert">{error}</p>
+          )}
 
-      {!datos && !error && <p>Conectando con el servidor...</p>}
+          <button type="submit" disabled={cargando}>
+            {cargando ? 'Ingresando...' : 'Iniciar sesión'}
+          </button>
+        </form>
+      </RecuperacionClave>
 
-      {datos && (
-        <section>
-          <p><strong>Aplicación:</strong> {datos.aplicacion}</p>
-          <p><strong>Estado:</strong> {datos.estado}</p>
-          <p><strong>Backend:</strong> {datos.backend}</p>
-          <p style={{ color: 'green' }}>
-            Conexión con Django establecida correctamente.
-          </p>
-        </section>
-      )}
+        <p className="footer">
+          SantiApp - Prototipo académico 2026
+        </p>
+      </section>
     </main>
   )
 }
