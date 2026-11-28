@@ -43,3 +43,15 @@ npm-debug.log*
 *.bak-*
 *.backup
 *.orig
+
+# Cobertura de pruebas Python
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Respaldos locales de desarrollo
+frontend/respaldos/
+
+# Configuracion local de correo pendiente de revision
+/compose.correo-pruebas.yml
