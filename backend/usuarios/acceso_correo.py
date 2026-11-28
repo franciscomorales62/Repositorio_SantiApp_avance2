@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import check_password
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -59,11 +60,17 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
             get_user_model()().set_password(attrs['password'])
             raise AuthenticationFailed(MENSAJE)
         tokens = None
+        bloqueo_confirmado = False
         with transaction.atomic():
             intentos, _ = IntentosAcceso.objects.select_for_update().get_or_create(usuario=usuario)
             ahora = timezone.now()
             if intentos.bloqueado_hasta and intentos.bloqueado_hasta > ahora:
-                get_user_model()().set_password(attrs['password'])
+                clave_correcta = check_password(
+                    attrs['password'], usuario.password
+                )
+                bloqueo_confirmado = (
+                    usuario.is_active and clave_correcta
+                )
             else:
                 if intentos.bloqueado_hasta:
                     intentos.fallidos = 0
@@ -80,6 +87,12 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
                 else:
                     intentos.fallidos = 0
                 intentos.save(update_fields=['fallidos', 'bloqueado_hasta'])
+
+        if bloqueo_confirmado:
+            raise AuthenticationFailed({
+                'detail': 'Cuenta bloqueada temporalmente.',
+                'codigo': 'cuenta_bloqueada',
+            })
 
         if tokens is None:
             raise AuthenticationFailed(MENSAJE)

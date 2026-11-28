@@ -38,6 +38,24 @@ function App() {
       })
 
       if (!respuesta.ok) {
+        const detalle = await respuesta.json().catch(() => null)
+
+        if (
+          respuesta.status === 401 &&
+          detalle?.codigo === 'cuenta_bloqueada'
+        ) {
+          throw new Error(
+            'Cuenta bloqueada temporalmente por múltiples intentos fallidos. ' +
+            'Por seguridad, espera a que finalice el período de bloqueo de 15 minutos.'
+          )
+        }
+
+        if (respuesta.status >= 500) {
+          throw new Error(
+            'El servicio no está disponible. Intenta nuevamente más tarde.'
+          )
+        }
+
         throw new Error('Usuario o contraseña incorrectos')
       }
 

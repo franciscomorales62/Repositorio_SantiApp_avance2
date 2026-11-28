@@ -29,6 +29,16 @@ class BloqueoRF01Tests(APITestCase):
         self.assertEqual(respuesta.data['detail'], 'Credenciales no válidas.')
         self.assertNotIn('access', respuesta.data)
 
+    def comprobar_bloqueo(self, respuesta):
+        self.assertEqual(respuesta.status_code, 401, respuesta.data)
+        self.assertEqual(respuesta.data['codigo'], 'cuenta_bloqueada')
+        self.assertEqual(
+            respuesta.data['detail'],
+            'Cuenta bloqueada temporalmente.'
+        )
+        self.assertNotIn('access', respuesta.data)
+        self.assertNotIn('refresh', respuesta.data)
+
     def test_bloquea_al_quinto_intento_y_expira_en_quince_minutos(self):
         inicio = timezone.now()
         reloj = 'usuarios.acceso_correo.timezone.now'
@@ -39,7 +49,10 @@ class BloqueoRF01Tests(APITestCase):
             self.assertEqual(datos.fallidos, 5)
             self.assertEqual(datos.bloqueado_hasta, inicio + timedelta(minutes=15))
         with patch(reloj, return_value=inicio + timedelta(minutes=14, seconds=59)):
-            self.comprobar_rechazo(self.entrar(self.clave, por_correo=True))
+            self.comprobar_rechazo(self.entrar('incorrecta'))
+            self.comprobar_bloqueo(
+                self.entrar(self.clave, por_correo=True)
+            )
         datos.refresh_from_db()
         self.assertEqual(datos.bloqueado_hasta, inicio + timedelta(minutes=15))
         with patch(reloj, return_value=inicio + timedelta(minutes=15)):
@@ -74,7 +87,7 @@ class BloqueoRF01Tests(APITestCase):
             self.comprobar_rechazo(self.entrar('incorrecta', por_correo=True, rut_empresa=a.rut))
         respuesta = self.entrar(self.clave, por_correo=True, rut_empresa=b.rut)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
-        self.comprobar_rechazo(self.entrar(self.clave))
+        self.comprobar_bloqueo(self.entrar(self.clave))
 
     def test_identidad_inexistente_no_genera_contador(self):
         self.comprobar_rechazo(self.entrar('incorrecta', por_correo=True, email='ausente@example.test'))
