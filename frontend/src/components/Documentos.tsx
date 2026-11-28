@@ -25,8 +25,22 @@ async function consultar<T>(ruta: string, token: string, opciones: RequestInit =
   }
   if (respuesta.status === 400) {
     const datos = await respuesta.json().catch(() => null)
-    if (Array.isArray(datos?.nombre)) throw new Error(datos.nombre.join(' '))
-    if (Array.isArray(datos?.hasta)) throw new Error(datos.hasta.join(' '))
+    for (const campo of ['nombre', 'hasta', 'detail', 'non_field_errors']) {
+      const valor = datos?.[campo]
+
+      if (typeof valor === 'string' && valor.trim()) {
+        throw new Error(valor)
+      }
+
+      if (Array.isArray(valor)) {
+        const mensajes = valor.filter(
+          (mensaje): mensaje is string => typeof mensaje === 'string'
+        )
+        if (mensajes.length) {
+          throw new Error(mensajes.join(' '))
+        }
+      }
+    }
   }
   if (!respuesta.ok) throw new Error('No se pudo completar la operación (HTTP ' + respuesta.status + ').')
   return respuesta.json()
