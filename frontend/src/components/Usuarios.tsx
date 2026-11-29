@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import './Usuarios.css'
 import { useEffect, useState, type FormEvent } from 'react'
 
@@ -57,7 +58,7 @@ export default function Usuarios({ token }: Props) {
     const control = new AbortController()
     setErrorEmpresas('')
     setContexto(null)
-    void fetch('/api/usuarios/contexto/', {
+    void apiFetch('/api/usuarios/contexto/', {
       headers: { Authorization: 'Bearer ' + token },
       signal: control.signal,
     }).then(async (respuesta) => {
@@ -125,7 +126,7 @@ export default function Usuarios({ token }: Props) {
 
     setGuardando(true)
     try {
-      const respuesta = await fetch('/api/usuarios/', {
+      const respuesta = await apiFetch('/api/usuarios/', {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -175,7 +176,7 @@ export default function Usuarios({ token }: Props) {
 
     async function cargarUsuarios() {
       try {
-        const respuesta = await fetch('/api/usuarios/', {
+        const respuesta = await apiFetch('/api/usuarios/', {
           headers: {
             Authorization: `Bearer ${token}`,
           },
@@ -244,7 +245,7 @@ export default function Usuarios({ token }: Props) {
     setErrorCambio('')
     setConfirmacion('')
     try {
-      const respuesta = await fetch('/api/usuarios/' + usuario.id + '/', {
+      const respuesta = await apiFetch('/api/usuarios/' + usuario.id + '/', {
         method: 'PATCH',
         headers: {
           Authorization: 'Bearer ' + token,

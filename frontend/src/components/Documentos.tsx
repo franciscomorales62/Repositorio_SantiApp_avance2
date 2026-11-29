@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import { useEffect, useState, type FormEvent } from 'react'
 import './Usuarios.css'
 
@@ -8,7 +9,7 @@ type Departamento = { id: number; nombre: string; carpetas: Carpeta[] }
 type Edicion = { departamento: Departamento; carpeta?: Carpeta }
 
 async function consultar<T>(ruta: string, token: string, opciones: RequestInit = {}): Promise<T> {
-  const respuesta = await fetch(ruta, {
+  const respuesta = await apiFetch(ruta, {
     ...opciones,
     headers: {
       Authorization: 'Bearer ' + token,
@@ -468,7 +469,7 @@ function ContenidoCarpeta({ carpeta, ruta, token, edicionAbierta, alEliminar, al
     setCargandoArchivo(true)
 
     try {
-      const respuesta = await fetch(ruta + 'documentos/carga-masiva/', {
+      const respuesta = await apiFetch(ruta + 'documentos/carga-masiva/', {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + token,
@@ -543,7 +544,7 @@ function ContenidoCarpeta({ carpeta, ruta, token, edicionAbierta, alEliminar, al
     let enlace: HTMLAnchorElement | null = null
 
     try {
-      const respuesta = await fetch(
+      const respuesta = await apiFetch(
         ruta + 'documentos/' + documento.id + '/descargar/',
         {
           method: 'GET',

@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import Usuarios from './Usuarios'
 import Documentos from './Documentos'
 import Empresas from './Empresas'
@@ -35,7 +36,7 @@ export default function Dashboard({
     setSesion(null)
     setErrorSesion('')
     setSeccion('Inicio')
-    void fetch('/api/auth/sesion/', {
+    void apiFetch('/api/auth/sesion/', {
       headers: { Authorization: 'Bearer ' + token },
       signal: control.signal,
     }).then(async (respuesta) => {

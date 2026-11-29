@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import { useEffect, useState } from 'react'
 import PerfilProfesional from './PerfilProfesional'
 import './Usuarios.css'
@@ -28,7 +29,7 @@ async function cargarProfesionales(token: string, signal: AbortSignal) {
     if (visitadas.has(ruta)) throw new Error('La API devolvió una página repetida.')
     visitadas.add(ruta)
 
-    const respuesta = await fetch(ruta, {
+    const respuesta = await apiFetch(ruta, {
       headers: { Authorization: 'Bearer ' + token },
       signal,
     })

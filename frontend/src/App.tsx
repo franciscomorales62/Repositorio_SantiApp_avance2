@@ -1,7 +1,10 @@
 import RecuperacionClave from './components/RecuperacionClave'
 import Dashboard from './components/Dashboard'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { INACTIVIDAD_MAXIMA_MS, iniciarSesionApi, terminarSesionApi } from './sesionApi'
 import './App.css'
+
+const EVENTOS_ACTIVIDAD = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const
 
 type Sesion = {
   usuario: string
@@ -17,6 +20,32 @@ function App() {
   const [rutEmpresa, setRutEmpresa] = useState('')
   const [usarUsuario, setUsarUsuario] = useState(false)
   const usaCorreo = usuario.trim().includes('@') && !usarUsuario
+
+  const finalizarSesion = useCallback((motivo = '') => {
+    terminarSesionApi()
+    setSesion(null)
+    setUsuario('')
+    setPassword('')
+    setError(motivo)
+  }, [])
+
+  // RNF_04: cierre automatico tras 30 minutos sin actividad.
+  useEffect(() => {
+    if (!sesion) return
+    let temporizador = 0
+    const reiniciar = () => {
+      window.clearTimeout(temporizador)
+      temporizador = window.setTimeout(() => {
+        finalizarSesion('La sesión se cerró por 30 minutos de inactividad.')
+      }, INACTIVIDAD_MAXIMA_MS)
+    }
+    reiniciar()
+    EVENTOS_ACTIVIDAD.forEach((evento) => window.addEventListener(evento, reiniciar, { passive: true }))
+    return () => {
+      window.clearTimeout(temporizador)
+      EVENTOS_ACTIVIDAD.forEach((evento) => window.removeEventListener(evento, reiniciar))
+    }
+  }, [sesion, finalizarSesion])
 
   async function iniciarSesion(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -61,10 +90,14 @@ function App() {
 
       const datos = await respuesta.json()
 
-      if (!datos.access) {
+      if (!datos.access || !datos.refresh) {
         throw new Error('No se recibió el token de acceso')
       }
 
+      iniciarSesionApi(
+        { access: datos.access, refresh: datos.refresh },
+        () => finalizarSesion('La sesión expiró. Vuelve a iniciar sesión.'),
+      )
       setSesion({
         usuario,
         access: datos.access,
@@ -82,18 +115,12 @@ function App() {
     }
   }
 
-  function cerrarSesion() {
-    setSesion(null)
-    setUsuario('')
-    setPassword('')
-  }
-
   if (sesion) {
     return (
       <Dashboard
         usuario={sesion.usuario}
         token={sesion.access}
-        cerrarSesion={cerrarSesion}
+        cerrarSesion={() => finalizarSesion()}
       />
     )
   }

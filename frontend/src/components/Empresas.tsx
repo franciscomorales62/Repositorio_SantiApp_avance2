@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import { useEffect, useState, type FormEvent } from 'react'
 import './Usuarios.css'
 
@@ -17,7 +18,7 @@ const campos = [
 ] as const
 
 async function consultar(token: string, destino: string, opciones: RequestInit = {}) {
-  const respuesta = await fetch(destino, {
+  const respuesta = await apiFetch(destino, {
     ...opciones,
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
   })

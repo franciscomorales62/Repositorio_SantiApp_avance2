@@ -1,3 +1,4 @@
+import { apiFetch } from '../sesionApi'
 import { useEffect, useState, type FormEvent } from 'react'
 
 type Perfil = {
@@ -7,7 +8,7 @@ type Perfil = {
 }
 
 async function consultarPerfil(ruta: string, opciones: RequestInit): Promise<Perfil> {
-  const respuesta = await fetch(ruta, opciones)
+  const respuesta = await apiFetch(ruta, opciones)
   if (respuesta.status === 401) throw new Error('La sesión expiró. Vuelve a iniciar sesión.')
   if (respuesta.status === 403) throw new Error('Tu cuenta no tiene permiso para realizar esta operación.')
   if (respuesta.status === 404) throw new Error('La cuenta ya no aparece como profesional.')
