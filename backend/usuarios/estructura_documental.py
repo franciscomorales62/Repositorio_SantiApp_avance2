@@ -1,11 +1,18 @@
+import logging
+
 from django.db import IntegrityError, transaction
+from django.http import FileResponse
+from django.utils import timezone
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
-from rest_framework import generics, serializers
+from rest_framework import generics, serializers, status
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
+from rest_framework.exceptions import NotFound, APIException
 from rest_framework.permissions import IsAuthenticated
 
+from .almacenamiento_documental import procesar_archivo
 from .models import Carpeta, Departamento, Documento, Empresa
 from .permisos_empresa import empresa_gerente, es_administrador_santi
 from .views import PuedeGestionarUsuarios
@@ -104,6 +111,141 @@ class DocumentoSerializer(serializers.ModelSerializer):
         fields = ('id', 'nombre', 'tipo', 'fecha_documento')
 
 
+class DocumentoCargaSerializer(serializers.ModelSerializer):
+    archivo = serializers.FileField(
+        write_only=True,
+        allow_empty_file=False,
+        max_length=255,
+    )
+
+    class Meta:
+        model = Documento
+        fields = (
+            'nombre',
+            'tipo',
+            'fecha_documento',
+            'archivo',
+        )
+
+    def validate(self, attrs):
+        self.metadatos_archivo = procesar_archivo(
+            attrs['archivo']
+        )
+        return attrs
+
+
+class DocumentoRespuestaCargaSerializer(
+    serializers.ModelSerializer
+):
+    class Meta:
+        model = Documento
+        fields = (
+            'id',
+            'nombre',
+            'tipo',
+            'fecha_documento',
+            'nombre_original',
+            'tamano_bytes',
+            'tipo_mime',
+            'fecha_carga',
+            'cargado_por',
+            'hash_sha256',
+        )
+        read_only_fields = fields
+
+
+logger = logging.getLogger(__name__)
+
+
+
+MAX_ARCHIVOS_LOTE = 20
+MAX_BYTES_LOTE = 100 * 1024 * 1024
+
+
+class DocumentoCargaMasivaSerializer(serializers.Serializer):
+    archivos = serializers.ListField(
+        child=serializers.FileField(
+            allow_empty_file=True,
+        ),
+        allow_empty=False,
+        max_length=MAX_ARCHIVOS_LOTE,
+        write_only=True,
+    )
+
+    tipo = serializers.CharField(
+        max_length=100,
+        allow_blank=False,
+    )
+
+    fecha_documento = serializers.DateField()
+
+    def validate_archivos(self, archivos):
+        total_bytes = sum(
+            archivo.size for archivo in archivos
+        )
+
+        if total_bytes > MAX_BYTES_LOTE:
+            raise serializers.ValidationError(
+                'El lote supera el limite de 100 MiB.'
+            )
+
+        return archivos
+
+
+def guardar_documento(
+    *,
+    datos_validados,
+    metadatos_archivo,
+    carpeta_autorizada,
+    carpetas_autorizadas,
+    usuario,
+):
+    """Persiste un documento y limpia el archivo ante fallos."""
+    datos = dict(datos_validados)
+    archivo = datos.pop('archivo')
+
+    documento = Documento(
+        **datos,
+        **metadatos_archivo,
+        carpeta=carpeta_autorizada,
+        cargado_por=usuario,
+        fecha_carga=timezone.now(),
+    )
+
+    nombre_guardado = None
+
+    try:
+        with transaction.atomic():
+            documento.carpeta = get_object_or_404(
+                carpetas_autorizadas.select_for_update(),
+                pk=carpeta_autorizada.pk,
+            )
+
+            documento.archivo.save(
+                documento.nombre_original,
+                archivo,
+                save=False,
+            )
+
+            nombre_guardado = documento.archivo.name
+
+            documento.save(force_insert=True)
+
+    except Exception:
+        if nombre_guardado:
+            try:
+                documento.archivo.storage.delete(
+                    nombre_guardado
+                )
+            except Exception:
+                logger.exception(
+                    'RF06: fallo de limpieza documental'
+                )
+        raise
+
+    return documento
+
+
 class FiltrosDocumentosSerializer(serializers.Serializer):
     nombre = serializers.CharField(max_length=180, required=False, allow_blank=True)
     tipo = serializers.CharField(max_length=100, required=False, allow_blank=True)
@@ -117,11 +259,50 @@ class FiltrosDocumentosSerializer(serializers.Serializer):
         return datos
 
 
-class DocumentosCarpetaView(AlcanceEmpresa, generics.ListAPIView):
+class DocumentosCarpetaView(
+    AlcanceEmpresa, generics.ListCreateAPIView
+):
     serializer_class = DocumentoSerializer
+    parser_classes = (MultiPartParser, FormParser)
+
+    @cached_property
+    def carpeta(self):
+        return get_object_or_404(
+            self.departamento.carpetas.all(),
+            pk=self.kwargs['carpeta_id'],
+        )
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return DocumentoCargaSerializer
+        return DocumentoSerializer
+
+    def create(self, request, *args, **kwargs):
+        carpeta_autorizada = self.carpeta
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        documento = guardar_documento(
+            datos_validados=serializer.validated_data,
+            metadatos_archivo=serializer.metadatos_archivo,
+            carpeta_autorizada=carpeta_autorizada,
+            carpetas_autorizadas=self.departamento.carpetas.all(),
+            usuario=request.user,
+        )
+
+        respuesta = DocumentoRespuestaCargaSerializer(
+            documento,
+            context=self.get_serializer_context(),
+        )
+
+        return Response(
+            respuesta.data,
+            status=status.HTTP_201_CREATED,
+        )
 
     def get_queryset(self):
-        carpeta = get_object_or_404(self.departamento.carpetas.all(), pk=self.kwargs['carpeta_id'])
+        carpeta = self.carpeta
         filtros = FiltrosDocumentosSerializer(data=self.request.query_params)
         filtros.is_valid(raise_exception=True)
         campos = {
@@ -131,3 +312,178 @@ class DocumentosCarpetaView(AlcanceEmpresa, generics.ListAPIView):
         return carpeta.documentos.filter(**{
             campos[campo]: valor for campo, valor in filtros.validated_data.items() if valor
         })
+
+
+class DocumentosCargaMasivaView(
+    AlcanceEmpresa, generics.GenericAPIView
+):
+    serializer_class = DocumentoCargaMasivaSerializer
+    parser_classes = (MultiPartParser, FormParser)
+
+    @cached_property
+    def carpeta(self):
+        return get_object_or_404(
+            self.departamento.carpetas.all(),
+            pk=self.kwargs['carpeta_id'],
+        )
+
+    def post(self, request, *args, **kwargs):
+        carpeta_autorizada = self.carpeta
+
+        lote = self.get_serializer(data=request.data)
+        lote.is_valid(raise_exception=True)
+
+        datos = lote.validated_data
+        archivos = datos['archivos']
+
+        resultados = []
+        guardados = 0
+        rechazados = 0
+
+        for indice, archivo in enumerate(archivos, start=1):
+            nombre_archivo = archivo.name
+
+            nombre_documento = (
+                nombre_archivo.rsplit('.', 1)[0]
+                if '.' in nombre_archivo
+                else nombre_archivo
+            )
+
+            individual = DocumentoCargaSerializer(
+                data={
+                    'nombre': nombre_documento,
+                    'tipo': datos['tipo'],
+                    'fecha_documento': datos['fecha_documento'],
+                    'archivo': archivo,
+                },
+                context=self.get_serializer_context(),
+            )
+
+            if not individual.is_valid():
+                rechazados += 1
+
+                resultados.append({
+                    'indice': indice,
+                    'archivo': nombre_archivo,
+                    'estado': 'rechazado',
+                    'errores': individual.errors,
+                })
+
+                continue
+
+            documento = guardar_documento(
+                datos_validados=individual.validated_data,
+                metadatos_archivo=individual.metadatos_archivo,
+                carpeta_autorizada=carpeta_autorizada,
+                carpetas_autorizadas=(
+                    self.departamento.carpetas.all()
+                ),
+                usuario=request.user,
+            )
+
+            guardados += 1
+
+            resultados.append({
+                'indice': indice,
+                'archivo': nombre_archivo,
+                'estado': 'guardado',
+                'documento_id': documento.pk,
+                'documento': DocumentoRespuestaCargaSerializer(
+                    documento,
+                    context=self.get_serializer_context(),
+                ).data,
+            })
+
+        if guardados == len(archivos):
+            codigo = status.HTTP_201_CREATED
+        elif guardados == 0:
+            codigo = status.HTTP_400_BAD_REQUEST
+        else:
+            codigo = status.HTTP_200_OK
+
+        return Response(
+            {
+                'total_recibidos': len(archivos),
+                'total_guardados': guardados,
+                'total_rechazados': rechazados,
+                'resultados': resultados,
+            },
+            status=codigo,
+        )
+def descargar_documento(documento):
+    """Entrega un documento privado previamente autorizado."""
+
+    if not documento.archivo:
+        raise NotFound('Documento no disponible.')
+
+    try:
+        archivo = documento.archivo.storage.open(
+            documento.archivo.name,
+            mode='rb',
+        )
+
+    except FileNotFoundError:
+        raise NotFound(
+            'Documento no disponible.'
+        ) from None
+
+    except OSError:
+        logger.exception(
+            'RF06: fallo de acceso al documento %s',
+            documento.pk,
+        )
+
+        raise APIException(
+            'No fue posible recuperar el documento.'
+        ) from None
+
+    nombre = (
+        documento.nombre_original
+        or 'documento'
+    )
+
+    try:
+        respuesta = FileResponse(
+            archivo,
+            as_attachment=True,
+            filename=nombre,
+            content_type=(
+                documento.tipo_mime
+                or 'application/octet-stream'
+            ),
+        )
+
+        respuesta['Cache-Control'] = (
+            'private, no-store, max-age=0'
+        )
+
+        respuesta['Pragma'] = 'no-cache'
+
+        respuesta['X-Content-Type-Options'] = 'nosniff'
+
+    except Exception:
+        archivo.close()
+        raise
+
+    return respuesta
+
+
+class DocumentoDescargaView(
+    AlcanceEmpresa, generics.GenericAPIView
+):
+    serializer_class = DocumentoSerializer
+
+    @cached_property
+    def carpeta(self):
+        return get_object_or_404(
+            self.departamento.carpetas.all(),
+            pk=self.kwargs['carpeta_id'],
+        )
+
+    def get(self, request, *args, **kwargs):
+        documento = get_object_or_404(
+            self.carpeta.documentos.all(),
+            pk=self.kwargs['documento_id'],
+        )
+
+        return descargar_documento(documento)

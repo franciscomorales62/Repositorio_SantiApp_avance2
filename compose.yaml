@@ -21,6 +21,7 @@ services:
       POSTGRES_PORT: "5432"
     volumes:
       - ./backend:/app
+      - documentos_data:/app/media_privada
     depends_on:
       db:
         condition: service_healthy
@@ -47,3 +48,4 @@ services:
 
 volumes:
   postgres_data:
+  documentos_data:

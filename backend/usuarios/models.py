@@ -1,3 +1,6 @@
+from pathlib import Path
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
@@ -109,11 +112,77 @@ def crear_departamentos_empresa(sender, instance, created, raw, using, **kwargs)
         ])
 
 
+def ruta_documento(instance, filename):
+    extension = Path(filename).suffix.lower()
+
+    extensiones = {
+        '.pdf', '.docx', '.xlsx',
+        '.jpg', '.jpeg', '.png',
+    }
+
+    if extension not in extensiones:
+        extension = ''
+
+    carpeta = instance.carpeta
+    departamento = carpeta.departamento
+
+    return (
+        f"empresa_{departamento.empresa_id}/"
+        f"departamento_{departamento.id}/"
+        f"carpeta_{carpeta.id}/"
+        f"{uuid4()}{extension}"
+    )
+
+
 class Documento(models.Model):
     carpeta = models.ForeignKey(Carpeta, on_delete=models.PROTECT, related_name='documentos')
     nombre = models.CharField(max_length=180)
     tipo = models.CharField(max_length=100)
     fecha_documento = models.DateField()
+
+    # RF06 - Almacenamiento documental
+    archivo = models.FileField(
+        upload_to=ruta_documento,
+        max_length=500,
+        blank=True,
+        default='',
+    )
+
+    nombre_original = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+    )
+
+    tamano_bytes = models.PositiveBigIntegerField(
+        null=True,
+        blank=True,
+    )
+
+    tipo_mime = models.CharField(
+        max_length=127,
+        blank=True,
+        default='',
+    )
+
+    fecha_carga = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    cargado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='documentos_cargados',
+        null=True,
+        blank=True,
+    )
+
+    hash_sha256 = models.CharField(
+        max_length=64,
+        blank=True,
+        default='',
+    )
 
     class Meta:
         ordering = ('-fecha_documento', 'id')

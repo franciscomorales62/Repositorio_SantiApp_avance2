@@ -24,7 +24,21 @@ from django.contrib import admin
 from django.urls import path, include
 from .views import health
 
+from usuarios.estructura_documental import (
+    DocumentosCargaMasivaView,
+    DocumentoDescargaView,
+)
+
 urlpatterns = [
+    path(
+        'api/empresas/<int:empresa_id>/'
+        'departamentos/<int:departamento_id>/'
+        'carpetas/<int:carpeta_id>/'
+        'documentos/carga-masiva/',
+        DocumentosCargaMasivaView.as_view(),
+        name='documentos-carga-masiva',
+    ),
+
     path('api/usuarios/', include('usuarios.urls')),
     path(
         'api/auth/login/',
@@ -77,5 +91,16 @@ urlpatterns += [
         'api/empresas/<int:empresa_id>/departamentos/<int:departamento_id>/'
         'carpetas/<int:carpeta_id>/documentos/',
         DocumentosCarpetaView.as_view(), name='documentos-carpeta',
+    ),
+]
+
+urlpatterns += [
+    ruta_empresa(
+        'api/empresas/<int:empresa_id>/'
+        'departamentos/<int:departamento_id>/'
+        'carpetas/<int:carpeta_id>/'
+        'documentos/<int:documento_id>/descargar/',
+        DocumentoDescargaView.as_view(),
+        name='documento-descarga',
     ),
 ]

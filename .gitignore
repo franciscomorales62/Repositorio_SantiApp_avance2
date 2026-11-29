@@ -55,3 +55,4 @@ frontend/respaldos/
 
 # Configuracion local de correo pendiente de revision
 /compose.correo-pruebas.yml
+media_privada/
