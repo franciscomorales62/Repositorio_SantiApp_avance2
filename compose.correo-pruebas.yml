@@ -1,0 +1,16 @@
+services:
+  backend:
+    environment:
+      SANTIAPP_PUBLIC_URL: "http://127.0.0.1:5173/"
+      SANTIAPP_SMTP_HOST: "santiapp-mailpit"
+      SANTIAPP_SMTP_PUERTO: "1025"
+      SANTIAPP_SMTP_TRANSPORTE: "mailpit"
+      SANTIAPP_SMTP_USUARIO: ""
+      SANTIAPP_SMTP_CLAVE: ""
+      SANTIAPP_SMTP_REMITENTE: "santiapp@example.test"
+  santiapp-mailpit:
+    image: "ghcr.io/axllent/mailpit:v1.33.1"
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - default
